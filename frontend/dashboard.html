@@ -1,0 +1,784 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Policy Engine</title>
+<style>
+/* ========== THEME SYSTEM ========== */
+:root{
+  --bg:#0d1117;--surface:#161b22;--surface2:#1c2129;--surface3:#21262d;
+  --border:#30363d;--text:#e6edf3;--text-secondary:#8b949e;
+  --accent:#58a6ff;--accent-hover:#4393e6;
+  --green:#3fb950;--red:#f85149;--yellow:#d29922;--purple:#bc8cff;--cyan:#39d2c0;
+  --radius:8px;--sidebar-w:220px;--sidebar-collapsed:56px;--topbar-h:52px;
+}
+[data-theme="light"]{
+  --bg:#f6f8fa;--surface:#ffffff;--surface2:#f0f2f5;--surface3:#e8ebef;
+  --border:#d0d7de;--text:#1f2328;--text-secondary:#656d76;
+  --accent:#0969da;--accent-hover:#0550ae;
+  --green:#1a7f37;--red:#cf222e;--yellow:#9a6700;--purple:#8250df;--cyan:#0e8a7e;
+}
+*{margin:0;padding:0;box-sizing:border-box}
+body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;
+  background:var(--bg);color:var(--text);display:flex;flex-direction:column;height:100vh;overflow:hidden}
+button{cursor:pointer;font-family:inherit}
+
+/* ========== TOP NAV ========== */
+.topbar{height:var(--topbar-h);background:var(--surface);border-bottom:1px solid var(--border);
+  display:flex;align-items:center;padding:0 16px;gap:12px;flex-shrink:0;z-index:20}
+.topbar svg{width:28px;height:28px;flex-shrink:0}
+.topbar h1{font-size:15px;font-weight:600;white-space:nowrap}
+.topbar h1 span{color:var(--text-secondary);font-weight:400}
+
+/* ========== LAYOUT ========== */
+.layout{display:flex;flex:1;overflow:hidden}
+
+/* ========== SIDEBAR ========== */
+.sidebar{width:var(--sidebar-w);background:var(--surface);border-right:1px solid var(--border);
+  display:flex;flex-direction:column;flex-shrink:0;transition:width .2s ease;overflow:hidden;z-index:10}
+.sidebar.collapsed{width:var(--sidebar-collapsed)}
+.sidebar-toggle{padding:12px 16px;cursor:pointer;border:none;background:none;color:var(--text-secondary);
+  display:flex;align-items:center;gap:8px;font-size:13px;width:100%;text-align:left;border-bottom:1px solid var(--border)}
+.sidebar-toggle:hover{color:var(--text);background:var(--surface2)}
+.sidebar-toggle svg{width:18px;height:18px;flex-shrink:0}
+.sidebar-toggle span{white-space:nowrap;overflow:hidden}
+.sidebar.collapsed .sidebar-toggle span{display:none}
+
+.sidebar-nav{flex:1;padding:8px;display:flex;flex-direction:column;gap:2px}
+.nav-item{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:var(--radius);
+  cursor:pointer;border:none;background:none;color:var(--text-secondary);font-size:13px;font-weight:500;
+  width:100%;text-align:left;position:relative;user-select:none;transition:all .15s}
+.nav-item:hover{background:var(--surface2);color:var(--text)}
+.nav-item.active{background:rgba(88,166,255,.1);color:var(--accent)}
+.nav-item.active::before{content:'';position:absolute;left:0;top:6px;bottom:6px;width:3px;
+  border-radius:0 3px 3px 0;background:var(--accent)}
+.nav-item svg{width:18px;height:18px;flex-shrink:0}
+.nav-item .label{white-space:nowrap;overflow:hidden}
+.sidebar.collapsed .nav-item .label{display:none}
+.sidebar.collapsed .nav-item{justify-content:center;padding:10px 0}
+
+/* Drag states */
+.nav-item.dragging{opacity:.4}
+.nav-item.drag-over{border-top:2px solid var(--accent);padding-top:8px}
+.drag-handle{cursor:grab;color:var(--text-secondary);opacity:0;transition:opacity .15s;flex-shrink:0;font-size:10px;letter-spacing:1px}
+.nav-item:hover .drag-handle{opacity:.6}
+.sidebar.collapsed .drag-handle{display:none}
+
+.sidebar-footer{padding:12px;border-top:1px solid var(--border);display:flex;flex-direction:column;gap:8px}
+.theme-switcher{display:flex;gap:2px;background:var(--surface2);border-radius:6px;padding:2px}
+.theme-btn{flex:1;padding:4px 8px;border:none;background:none;border-radius:4px;font-size:12px;
+  color:var(--text-secondary);cursor:pointer;display:flex;align-items:center;justify-content:center;gap:4px}
+.theme-btn.active{background:var(--surface);color:var(--text);box-shadow:0 1px 3px rgba(0,0,0,.1)}
+.theme-btn svg{width:14px;height:14px}
+.sidebar.collapsed .theme-switcher{flex-direction:column}
+.sidebar.collapsed .theme-btn span{display:none}
+.version{font-size:11px;color:var(--text-secondary);text-align:center}
+
+/* ========== MAIN CONTENT ========== */
+.content{flex:1;overflow-y:auto;padding:24px;background:var(--bg)}
+
+/* ========== CARDS ========== */
+.card{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:20px;margin-bottom:16px}
+.card-header{font-size:15px;font-weight:600;margin-bottom:16px;display:flex;align-items:center;justify-content:space-between}
+.card-muted{font-size:12px;color:var(--text-secondary)}
+
+/* ========== FORM ELEMENTS ========== */
+.form-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.form-grid3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px}
+label{display:block;font-size:11px;color:var(--text-secondary);text-transform:uppercase;letter-spacing:.5px;margin-bottom:4px;font-weight:600}
+select,input,textarea{width:100%;padding:8px 10px;background:var(--surface2);border:1px solid var(--border);
+  border-radius:6px;color:var(--text);font-size:13px;font-family:inherit}
+select:focus,input:focus,textarea:focus{outline:none;border-color:var(--accent)}
+textarea{font-family:'SF Mono',Monaco,Consolas,monospace;resize:vertical}
+
+/* ========== BUTTONS ========== */
+.btn{padding:8px 16px;border-radius:6px;border:1px solid transparent;font-size:13px;font-weight:600;
+  display:inline-flex;align-items:center;gap:6px;transition:all .15s}
+.btn-primary{background:var(--accent);color:#fff;border-color:var(--accent)}
+.btn-primary:hover{background:var(--accent-hover)}
+.btn-success{background:var(--green);color:#fff}.btn-success:hover{opacity:.9}
+.btn-danger{background:rgba(248,81,73,.12);color:var(--red);border-color:rgba(248,81,73,.3)}
+.btn-danger:hover{background:rgba(248,81,73,.2)}
+.btn-outline{background:transparent;color:var(--text-secondary);border-color:var(--border)}
+.btn-outline:hover{color:var(--text);border-color:var(--text-secondary)}
+.btn-sm{padding:5px 10px;font-size:12px}
+
+/* ========== BADGES / TAGS ========== */
+.badge{display:inline-flex;align-items:center;padding:2px 8px;border-radius:12px;font-size:11px;font-weight:600}
+.badge-green{background:rgba(63,185,80,.12);color:var(--green)}
+.badge-red{background:rgba(248,81,73,.12);color:var(--red)}
+.badge-blue{background:rgba(88,166,255,.12);color:var(--accent)}
+.badge-purple{background:rgba(188,140,255,.12);color:var(--purple)}
+.badge-cyan{background:rgba(57,210,192,.12);color:var(--cyan)}
+.perm-tag{display:inline-flex;align-items:center;gap:4px;padding:3px 10px;border-radius:6px;font-size:12px;
+  background:rgba(88,166,255,.08);color:var(--accent);border:1px solid rgba(88,166,255,.15)}
+.perm-tag .x{cursor:pointer;color:var(--text-secondary);font-size:14px;line-height:1}.perm-tag .x:hover{color:var(--red)}
+
+/* ========== TOGGLE ========== */
+.toggle{width:36px;height:20px;border-radius:10px;background:var(--border);position:relative;cursor:pointer;flex-shrink:0;border:none}
+.toggle.on{background:var(--green)}
+.toggle::after{content:'';position:absolute;width:16px;height:16px;border-radius:50%;background:#fff;top:2px;left:2px;transition:.2s}
+.toggle.on::after{left:18px}
+
+/* ========== DECISION LOG ========== */
+.log-panel{background:var(--surface2);border:1px solid var(--border);border-radius:var(--radius);
+  height:100%;overflow-y:auto;font-family:'SF Mono',Monaco,Consolas,monospace;font-size:12px}
+.log-header{padding:12px 16px;border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;
+  position:sticky;top:0;background:var(--surface2);z-index:1}
+.log-header h3{font-size:13px;font-weight:600}
+.log-entries{padding:8px}
+.log-entry{padding:8px 12px;border-radius:6px;margin-bottom:4px;line-height:1.5}
+.log-entry.allow{background:rgba(63,185,80,.06);border-left:3px solid var(--green)}
+.log-entry.deny{background:rgba(248,81,73,.06);border-left:3px solid var(--red)}
+.log-time{color:var(--text-secondary);font-size:11px}
+.log-status{font-weight:700;font-size:11px}
+.log-status.allow{color:var(--green)}.log-status.deny{color:var(--red)}
+.log-detail{color:var(--text-secondary);font-size:11px;margin-top:2px}
+
+/* ========== QUICK SCENARIOS ========== */
+.scenarios{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px}
+.scenario-btn{padding:5px 12px;border-radius:16px;border:1px solid var(--border);background:var(--surface2);
+  color:var(--text-secondary);font-size:12px;cursor:pointer;transition:all .15s}
+.scenario-btn:hover{border-color:var(--accent);color:var(--accent);background:rgba(88,166,255,.06)}
+
+/* ========== RESULT CARD ========== */
+.result-card{border-radius:var(--radius);padding:16px;margin-top:16px}
+.result-card.allowed{background:rgba(63,185,80,.08);border:1px solid rgba(63,185,80,.2)}
+.result-card.denied{background:rgba(248,81,73,.08);border:1px solid rgba(248,81,73,.2)}
+.result-status{font-size:14px;font-weight:700;margin-bottom:8px;display:flex;align-items:center;gap:6px}
+.result-perms{display:flex;flex-wrap:wrap;gap:4px;margin-top:8px}
+
+/* ========== RULE LIST (Builder) ========== */
+.rule-list-container{display:flex;flex-direction:column;gap:0}
+.rule-row{display:flex;align-items:center;gap:12px;padding:10px 14px;border-bottom:1px solid var(--border);
+  cursor:pointer;transition:background .1s}
+.rule-row:hover{background:var(--surface2)}
+.rule-row.active{background:rgba(88,166,255,.08)}
+.rule-row .rule-name{flex:1;font-size:13px;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rule-row .rule-role{font-size:11px;color:var(--text-secondary)}
+
+/* ========== CODE BLOCK ========== */
+.code-block{background:var(--surface2);border:1px solid var(--border);border-radius:var(--radius);
+  padding:14px;font-family:'SF Mono',Monaco,Consolas,monospace;font-size:12px;white-space:pre;
+  overflow-x:auto;color:var(--text);max-height:300px;overflow-y:auto;line-height:1.6}
+
+/* ========== PAGINATION ========== */
+.pagination{display:flex;align-items:center;justify-content:center;gap:4px;margin-top:16px}
+.page-btn{padding:4px 10px;border-radius:6px;border:1px solid var(--border);background:var(--surface);
+  color:var(--text-secondary);font-size:12px;cursor:pointer}
+.page-btn:hover{border-color:var(--accent);color:var(--accent)}
+.page-btn.active{background:var(--accent);color:#fff;border-color:var(--accent)}
+.page-btn:disabled{opacity:.4;cursor:not-allowed}
+.page-info{font-size:12px;color:var(--text-secondary);margin-top:8px;text-align:center}
+
+/* ========== MATRIX ========== */
+.matrix-table{width:100%;border-collapse:collapse;font-size:13px}
+.matrix-table th{text-align:left;padding:10px 12px;border-bottom:2px solid var(--border);
+  font-size:11px;text-transform:uppercase;letter-spacing:.5px;color:var(--text-secondary)}
+.matrix-table td{padding:10px 12px;border-bottom:1px solid var(--border)}
+
+/* ========== SECTION ========== */
+.section{margin-top:20px}
+.section-title{font-size:12px;color:var(--text-secondary);text-transform:uppercase;letter-spacing:.5px;
+  margin-bottom:8px;padding-bottom:6px;border-bottom:1px solid var(--border);font-weight:600}
+
+/* ========== OPA API REF ========== */
+.api-ref-item{padding:12px;border:1px solid var(--border);border-radius:var(--radius);margin-bottom:8px;background:var(--surface2)}
+.api-method{display:inline-block;padding:2px 8px;border-radius:4px;font-size:11px;font-weight:700;margin-right:8px}
+.api-method.get{background:rgba(88,166,255,.15);color:var(--accent)}
+.api-method.post{background:rgba(63,185,80,.15);color:var(--green)}
+.api-method.put{background:rgba(210,153,34,.15);color:var(--yellow)}
+.api-method.delete{background:rgba(248,81,73,.15);color:var(--red)}
+.api-method.patch{background:rgba(188,140,255,.15);color:var(--purple)}
+.api-path{font-family:'SF Mono',Monaco,Consolas,monospace;font-size:13px}
+.api-desc{font-size:12px;color:var(--text-secondary);margin-top:4px}
+
+/* ========== TOOLTIP ========== */
+[data-tooltip]{position:relative}
+[data-tooltip]::after{content:attr(data-tooltip);position:absolute;left:100%;top:50%;transform:translateY(-50%);
+  margin-left:8px;padding:4px 8px;background:var(--surface3);border:1px solid var(--border);border-radius:4px;
+  font-size:11px;white-space:nowrap;opacity:0;pointer-events:none;transition:opacity .15s;z-index:50}
+.sidebar.collapsed [data-tooltip]:hover::after{opacity:1}
+
+/* ========== DEPLOY BAR ========== */
+.deploy-bar{padding:12px 16px;background:var(--surface);border-top:1px solid var(--border);
+  display:flex;align-items:center;gap:12px;flex-shrink:0}
+.deploy-status{font-size:12px;color:var(--text-secondary);display:flex;align-items:center;gap:6px}
+.status-dot{width:8px;height:8px;border-radius:50%;flex-shrink:0}
+.status-dot.green{background:var(--green)}.status-dot.red{background:var(--red)}.status-dot.yellow{background:var(--yellow)}
+
+/* ========== IFRAME ========== */
+.docs-frame{width:100%;height:calc(100vh - var(--topbar-h) - 48px);border:none;border-radius:var(--radius)}
+
+/* ========== MODAL ========== */
+.modal-overlay{position:fixed;inset:0;background:rgba(0,0,0,.5);display:none;align-items:center;
+  justify-content:center;z-index:100}
+.modal-overlay.show{display:flex}
+.modal{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:24px;
+  max-width:600px;width:90%;max-height:80vh;overflow-y:auto}
+</style>
+</head>
+<body>
+
+<!-- ========== TOP NAVIGATION ========== -->
+<div class="topbar">
+  <svg width="32" height="32" viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <path d="M0 8C0 3.58172 3.58172 0 8 0H24C28.4183 0 32 3.58172 32 8V24C32 28.4183 28.4183 32 24 32H8C3.58172 32 0 28.4183 0 24V8Z" fill="#18181B"/>
+    <path d="M10.5277 24C10.3219 23.4747 10.2017 22.9248 10.2017 22.3673C10.2017 19.6926 13.0844 18.2261 16 16.6888M21.4723 24C21.6781 23.4747 21.7983 22.9248 21.7983 22.3673C21.7983 19.6926 18.9156 18.2261 16 16.6888M16 16.6888C13.0172 15.116 10 13.1312 10 10.379C10 9.72595 10.1513 8 12.1681 8C13.7815 8 15.395 9.11953 16 9.6793C16.605 9.11953 18.2185 8 19.8319 8C21.8487 8 22 9.72595 22 10.379C22 13.1312 18.9828 15.116 16 16.6888ZM14.5 20.543H17.5M13.5 23.379H18.5" stroke="white" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+  </svg>
+  <h1>Policy Engine</h1>
+</div>
+
+<!-- ========== LAYOUT ========== -->
+<div class="layout">
+
+<!-- ========== SIDEBAR ========== -->
+<div class="sidebar" id="sidebar">
+  <button class="sidebar-toggle" onclick="toggleSidebar()">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12h18M3 6h18M3 18h18"/></svg>
+    <span>Menu</span>
+  </button>
+
+  <div class="sidebar-nav" id="sidebar-nav">
+    <!-- Nav items rendered by JS (draggable) -->
+  </div>
+
+  <div class="sidebar-footer">
+    <div class="theme-switcher" id="theme-switcher">
+      <button class="theme-btn" data-theme="light" onclick="setTheme('light')">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="5"/><path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"/></svg>
+        <span>Light</span>
+      </button>
+      <button class="theme-btn" data-theme="dark" onclick="setTheme('dark')">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.79A9 9 0 1111.21 3 7 7 0 0021 12.79z"/></svg>
+        <span>Dark</span>
+      </button>
+      <button class="theme-btn" data-theme="system" onclick="setTheme('system')">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg>
+        <span>Auto</span>
+      </button>
+    </div>
+    <div class="version" id="version-label">v0.1.0</div>
+  </div>
+</div>
+
+<!-- ========== MAIN CONTENT ========== -->
+<div class="content" id="main-content">
+  <!-- Rendered by JS based on active tab -->
+</div>
+
+</div><!-- /layout -->
+
+<!-- ========== MODALS ========== -->
+<div class="modal-overlay" id="deploy-modal">
+  <div class="modal"><div id="deploy-modal-body"></div></div>
+</div>
+
+<script>
+// ================================================================
+// STATE
+// ================================================================
+const NAV_ITEMS = [
+  {id:'tester', label:'Policy Tester', icon:'tester'},
+  {id:'builder', label:'Policy Builder', icon:'builder'},
+  {id:'manager', label:'Policy Manager', icon:'manager'},
+  {id:'reference', label:'API Reference', icon:'reference'},
+];
+
+let navOrder = JSON.parse(localStorage.getItem('ds-nav-order') || 'null') || NAV_ITEMS.map(n=>n.id);
+let activeTab = navOrder[0] || 'tester';
+let sidebarCollapsed = localStorage.getItem('ds-sidebar') === 'collapsed';
+let decisionLog = [];
+let builderRules = [];
+let builderPagination = {};
+let activeRule = null;
+let builderPage = 1;
+
+// ================================================================
+// SVG ICONS
+// ================================================================
+const ICONS = {
+  tester: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>`,
+  builder: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3H5a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>`,
+  manager: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg>`,
+  reference: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/><line x1="14" y1="4" x2="10" y2="20"/></svg>`,
+};
+
+// ================================================================
+// THEME
+// ================================================================
+function getSystemTheme(){return window.matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light'}
+function setTheme(t){
+  localStorage.setItem('ds-theme',t);
+  applyTheme();
+}
+function applyTheme(){
+  const saved=localStorage.getItem('ds-theme')||'system';
+  const effective=saved==='system'?getSystemTheme():saved;
+  document.documentElement.setAttribute('data-theme',effective);
+  document.querySelectorAll('.theme-btn').forEach(b=>{
+    b.classList.toggle('active',b.dataset.theme===saved);
+  });
+}
+window.matchMedia('(prefers-color-scheme:dark)').addEventListener('change',applyTheme);
+applyTheme();
+
+// ================================================================
+// SIDEBAR
+// ================================================================
+function toggleSidebar(){
+  sidebarCollapsed=!sidebarCollapsed;
+  document.getElementById('sidebar').classList.toggle('collapsed',sidebarCollapsed);
+  localStorage.setItem('ds-sidebar',sidebarCollapsed?'collapsed':'expanded');
+}
+
+function renderSidebar(){
+  const nav=document.getElementById('sidebar-nav');
+  const ordered=navOrder.map(id=>NAV_ITEMS.find(n=>n.id===id)).filter(Boolean);
+  nav.innerHTML=ordered.map(item=>`
+    <button class="nav-item ${activeTab===item.id?'active':''}" data-nav-id="${item.id}"
+      draggable="true" data-tooltip="${item.label}"
+      onclick="switchTab('${item.id}')"
+      ondragstart="onDragStart(event)" ondragover="onDragOver(event)" ondrop="onDrop(event)" ondragend="onDragEnd(event)">
+      <span class="drag-handle">\u2847</span>
+      ${ICONS[item.icon]}
+      <span class="label">${item.label}</span>
+    </button>
+  `).join('');
+  if(sidebarCollapsed)document.getElementById('sidebar').classList.add('collapsed');
+}
+
+// ================================================================
+// DRAG & DROP
+// ================================================================
+let dragId=null;
+function onDragStart(e){
+  dragId=e.currentTarget.dataset.navId;
+  e.currentTarget.classList.add('dragging');
+  e.dataTransfer.effectAllowed='move';
+}
+function onDragOver(e){
+  e.preventDefault();
+  e.dataTransfer.dropEffect='move';
+  const target=e.currentTarget;
+  document.querySelectorAll('.nav-item').forEach(n=>n.classList.remove('drag-over'));
+  if(target.dataset.navId!==dragId)target.classList.add('drag-over');
+}
+function onDrop(e){
+  e.preventDefault();
+  const dropId=e.currentTarget.dataset.navId;
+  if(dragId&&dropId&&dragId!==dropId){
+    const fromIdx=navOrder.indexOf(dragId);
+    const toIdx=navOrder.indexOf(dropId);
+    navOrder.splice(fromIdx,1);
+    navOrder.splice(toIdx,0,dragId);
+    localStorage.setItem('ds-nav-order',JSON.stringify(navOrder));
+    renderSidebar();
+  }
+  document.querySelectorAll('.nav-item').forEach(n=>n.classList.remove('drag-over'));
+}
+function onDragEnd(e){
+  e.currentTarget.classList.remove('dragging');
+  document.querySelectorAll('.nav-item').forEach(n=>n.classList.remove('drag-over'));
+  dragId=null;
+}
+
+// ================================================================
+// TAB SWITCHING
+// ================================================================
+function switchTab(id){
+  activeTab=id;
+  renderSidebar();
+  renderContent();
+}
+
+// ================================================================
+// CONTENT RENDERING
+// ================================================================
+function renderContent(){
+  const el=document.getElementById('main-content');
+  switch(activeTab){
+    case 'tester':renderTester(el);break;
+    case 'builder':renderBuilder(el);break;
+    case 'manager':renderManager(el);break;
+    case 'reference':renderReference(el);break;
+  }
+}
+
+// ================================================================
+// TAB 1: POLICY TESTER
+// ================================================================
+function renderTester(el){
+  el.innerHTML=`
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;height:calc(100vh - var(--topbar-h) - 48px)">
+      <div style="display:flex;flex-direction:column;gap:16px;overflow-y:auto">
+        <div class="card">
+          <div class="card-header">Policy Tester</div>
+          <div class="form-grid">
+            <div><label>Name</label><input id="t-name" value="John Doe" placeholder="Full name"></div>
+            <div><label>Email</label><input id="t-email" value="user@uva.nl" placeholder="email@institute.nl"></div>
+          </div>
+          <div class="form-grid" style="margin-top:12px">
+            <div><label>Role</label>
+              <select id="t-role">
+                <option value="catalog_owner">catalog_owner</option>
+                <option value="catalog_creator">catalog_creator</option>
+                <option value="catalog_consumer">catalog_consumer</option>
+              </select></div>
+            <div><label>Institute</label><input id="t-institute" value="uva" placeholder="e.g. uva, amc, vu"></div>
+          </div>
+          <div style="margin-top:16px">
+            <button class="btn btn-primary" onclick="evaluatePolicy()">Evaluate Policy</button>
+          </div>
+          <div id="t-result"></div>
+          <div class="section" style="margin-top:16px">
+            <div class="section-title">Quick Scenarios</div>
+            <div class="scenarios">
+              <button class="scenario-btn" onclick="quickScenario('catalog_owner','uva')">Owner @ UVA</button>
+              <button class="scenario-btn" onclick="quickScenario('catalog_creator','amc')">Creator @ AMC</button>
+              <button class="scenario-btn" onclick="quickScenario('catalog_consumer','vu')">Consumer @ VU</button>
+              <button class="scenario-btn" onclick="quickScenario('catalog_owner','ki')">Owner @ KI</button>
+              <button class="scenario-btn" onclick="quickScenario('catalog_creator','uva')">Creator @ UVA</button>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="log-panel">
+        <div class="log-header">
+          <h3>Decision Log</h3>
+          <button class="btn btn-sm btn-outline" onclick="decisionLog=[];renderTester(document.getElementById('main-content'))">Clear</button>
+        </div>
+        <div class="log-entries" id="decision-log">
+          ${decisionLog.length?decisionLog.map(renderLogEntry).join(''):'<div style="padding:20px;color:var(--text-secondary);text-align:center">No evaluations yet.</div>'}
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+function renderLogEntry(entry){
+  const isAllow=entry.permissions&&entry.permissions.length>0;
+  const cls=isAllow?'allow':'deny';
+  return `<div class="log-entry ${cls}">
+    <span class="log-time">${entry.time}</span>
+    <span class="log-status ${cls}">${isAllow?'ALLOW':'DENY'}</span>
+    <span style="margin-left:6px">role=${esc(entry.role)}</span>
+    <div class="log-detail">institute=${esc(entry.institute)} permissions=[${(entry.permissions||[]).join(', ')}]</div>
+  </div>`;
+}
+
+async function evaluatePolicy(){
+  const body={
+    name:document.getElementById('t-name').value,
+    email:document.getElementById('t-email').value,
+    role:document.getElementById('t-role').value,
+    institute:document.getElementById('t-institute').value,
+  };
+  try{
+    const resp=await fetch('/api/v1/policies/evaluate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+    const json=await resp.json();
+    const perms=json.data?.permissions||[];
+    const isAllow=perms.length>0;
+    document.getElementById('t-result').innerHTML=`
+      <div class="result-card ${isAllow?'allowed':'denied'}">
+        <div class="result-status">${isAllow?'<span style="color:var(--green)">&#10003; ALLOWED</span>':'<span style="color:var(--red)">&#10007; DENIED</span>'}</div>
+        <div class="card-muted">Permissions (${perms.length})</div>
+        <div class="result-perms">${perms.map(p=>`<span class="perm-tag">${esc(p)}</span>`).join('')||'<span class="card-muted">No permissions granted</span>'}</div>
+      </div>`;
+    const now=new Date();
+    decisionLog.unshift({time:now.toLocaleTimeString(),role:body.role,institute:body.institute,permissions:perms});
+    document.getElementById('decision-log').innerHTML=decisionLog.map(renderLogEntry).join('');
+  }catch(e){
+    document.getElementById('t-result').innerHTML=`<div class="result-card denied"><div class="result-status" style="color:var(--red)">Error: ${esc(e.message)}</div></div>`;
+  }
+}
+
+function quickScenario(role,institute){
+  document.getElementById('t-role').value=role;
+  document.getElementById('t-institute').value=institute;
+  document.getElementById('t-name').value=role.replace('catalog_','')+' user';
+  document.getElementById('t-email').value=`user@${institute}.nl`;
+  evaluatePolicy();
+}
+
+// ================================================================
+// TAB 2: POLICY BUILDER
+// ================================================================
+async function loadBuilderRules(page=1){
+  builderPage=page;
+  const resp=await fetch(`/api/v1/rules?page=${page}&page_size=10&sort_by=created_at&sort_order=asc`);
+  const json=await resp.json();
+  builderRules=json.data?.rules||[];
+  builderPagination=json.data?.pagination||{};
+}
+
+function renderBuilder(el){
+  loadBuilderRules(builderPage).then(()=>{
+    const pg=builderPagination;
+    el.innerHTML=`
+    <div style="display:grid;grid-template-columns:340px 1fr;gap:16px;height:calc(100vh - var(--topbar-h) - 100px)">
+      <div style="display:flex;flex-direction:column;overflow:hidden">
+        <div class="card" style="flex:1;display:flex;flex-direction:column;overflow:hidden;margin-bottom:0">
+          <div class="card-header">Rules<button class="btn btn-sm btn-primary" onclick="newRule()">+ New Rule</button></div>
+          <div style="margin-bottom:12px"><input id="b-search" placeholder="Search rules..." oninput="searchRules()" style="font-size:12px"></div>
+          <div class="rule-list-container" id="rule-list" style="flex:1;overflow-y:auto">
+            ${builderRules.map(r=>`
+              <div class="rule-row ${activeRule&&activeRule.id===r.id?'active':''}" onclick="selectRule('${r.id}')">
+                <button class="toggle ${r.enabled!==false?'on':''}" onclick="event.stopPropagation();toggleBuilderRule('${r.id}')"></button>
+                <span class="rule-name">${esc(r.name)}</span>
+                <span class="rule-role badge badge-blue">${esc(r.role)}</span>
+              </div>
+            `).join('')||'<div style="padding:20px;text-align:center;color:var(--text-secondary)">No rules yet</div>'}
+          </div>
+          ${pg.total_pages>1?`<div class="pagination">
+            <button class="page-btn" ${pg.has_previous?'':`disabled`} onclick="loadBuilderRules(${pg.page-1}).then(()=>renderBuilder(document.getElementById('main-content')))">&#9664;</button>
+            ${Array.from({length:pg.total_pages},(_,i)=>`<button class="page-btn ${pg.page===i+1?'active':''}" onclick="loadBuilderRules(${i+1}).then(()=>renderBuilder(document.getElementById('main-content')))">${i+1}</button>`).join('')}
+            <button class="page-btn" ${pg.has_next?'':`disabled`} onclick="loadBuilderRules(${pg.page+1}).then(()=>renderBuilder(document.getElementById('main-content')))">&#9654;</button>
+          </div>
+          <div class="page-info">Showing ${(pg.page-1)*pg.page_size+1}-${Math.min(pg.page*pg.page_size,pg.total_items)} of ${pg.total_items} rules</div>`:''}
+        </div>
+      </div>
+      <div id="rule-editor" style="overflow-y:auto">
+        ${activeRule?renderRuleEditor():'<div class="card" style="display:flex;align-items:center;justify-content:center;height:100%;color:var(--text-secondary)">Select a rule or create a new one</div>'}
+      </div>
+    </div>
+    <div class="deploy-bar">
+      <button class="btn btn-success" onclick="deployPolicies()">Deploy to OPA</button>
+      <div class="deploy-status" id="deploy-status"><span class="status-dot yellow"></span>Ready to deploy</div>
+    </div>
+    `;
+  });
+}
+
+function renderRuleEditor(){
+  const r=activeRule;
+  const isNew=!r.id;
+  const perms=r.permissions||[];
+  return `<div class="card">
+    <div class="card-header">${isNew?'New Rule':'Edit Rule'}</div>
+    <div class="form-grid">
+      <div><label>Rule Name</label><input id="r-name" value="${esc(r.name||'')}" placeholder="e.g. Catalog Owner Full Access"></div>
+      <div><label>Description</label><input id="r-desc" value="${esc(r.description||'')}"></div>
+    </div>
+    <div class="form-grid" style="margin-top:12px">
+      <div><label>Role</label>
+        <select id="r-role">
+          <option value="catalog_owner" ${r.role==='catalog_owner'?'selected':''}>catalog_owner</option>
+          <option value="catalog_creator" ${r.role==='catalog_creator'?'selected':''}>catalog_creator</option>
+          <option value="catalog_consumer" ${r.role==='catalog_consumer'?'selected':''}>catalog_consumer</option>
+        </select></div>
+      <div><label>Permissions</label>
+        <select id="r-perm-add" onchange="addBuilderPerm(this.value);this.value=''">
+          <option value="">+ Add permission...</option>
+          <option value="catalog:read">catalog:read</option>
+          <option value="catalog:create">catalog:create</option>
+          <option value="catalog:update">catalog:update</option>
+          <option value="catalog:delete">catalog:delete</option>
+          <option value="decentralized-search:execute">decentralized-search:execute</option>
+          <option value="federated-learning:execute">federated-learning:execute</option>
+        </select></div>
+    </div>
+    <div id="r-perms" style="display:flex;flex-wrap:wrap;gap:4px;margin-top:8px">
+      ${perms.map(p=>`<span class="perm-tag">${esc(p)}<span class="x" onclick="removeBuilderPerm('${p}')">&#10005;</span></span>`).join('')}
+    </div>
+    <div class="section">
+      <div class="section-title">Rego Preview</div>
+      <div class="code-block" id="r-preview">Click "Preview" to see generated Rego</div>
+    </div>
+    <div style="display:flex;gap:8px;margin-top:16px">
+      <button class="btn btn-primary" onclick="saveRule()">${isNew?'Create Rule':'Save Changes'}</button>
+      <button class="btn btn-outline" onclick="previewRego()">Preview Rego</button>
+      ${!isNew?'<button class="btn btn-danger" onclick="deleteRule()">Delete</button>':''}
+      <button class="btn btn-outline" onclick="activeRule=null;renderBuilder(document.getElementById('main-content'))">Cancel</button>
+    </div>
+  </div>`;
+}
+
+function newRule(){
+  activeRule={name:'',description:'',role:'catalog_consumer',permissions:['catalog:read'],enabled:true};
+  renderBuilder(document.getElementById('main-content'));
+}
+
+function selectRule(id){
+  activeRule=builderRules.find(r=>r.id===id)||null;
+  renderBuilder(document.getElementById('main-content'));
+}
+
+function getBuilderPerms(){
+  return Array.from(document.getElementById('r-perms').querySelectorAll('.perm-tag')).map(t=>t.textContent.replace('\u2715','').trim());
+}
+
+function addBuilderPerm(v){
+  if(!v||getBuilderPerms().includes(v))return;
+  const el=document.getElementById('r-perms');
+  el.insertAdjacentHTML('beforeend',`<span class="perm-tag">${esc(v)}<span class="x" onclick="removeBuilderPerm('${v}')">&#10005;</span></span>`);
+}
+
+function removeBuilderPerm(v){
+  document.querySelectorAll('#r-perms .perm-tag').forEach(t=>{if(t.textContent.replace('\u2715','').trim()===v)t.remove()});
+}
+
+async function saveRule(){
+  const body={
+    name:document.getElementById('r-name').value,
+    description:document.getElementById('r-desc').value,
+    role:document.getElementById('r-role').value,
+    permissions:getBuilderPerms(),
+    enabled:activeRule.enabled!==false,
+  };
+  if(!body.name){alert('Rule name is required');return}
+  const isNew=!activeRule.id;
+  const resp=await fetch(isNew?'/api/v1/rules':`/api/v1/rules/${activeRule.id}`,{
+    method:isNew?'POST':'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+  const json=await resp.json();
+  if(json.status==='success'){
+    activeRule=json.data.rule;
+    renderBuilder(document.getElementById('main-content'));
+  }else{alert(json.message||'Error saving rule')}
+}
+
+async function deleteRule(){
+  if(!activeRule||!activeRule.id)return;
+  if(!confirm(`Delete rule "${activeRule.name}"?`))return;
+  await fetch(`/api/v1/rules/${activeRule.id}`,{method:'DELETE'});
+  activeRule=null;
+  renderBuilder(document.getElementById('main-content'));
+}
+
+async function toggleBuilderRule(id){
+  await fetch(`/api/v1/rules/${id}/toggle`,{method:'PATCH'});
+  renderBuilder(document.getElementById('main-content'));
+}
+
+async function previewRego(){
+  const resp=await fetch('/api/v1/policies/preview',{method:'POST'});
+  const json=await resp.json();
+  document.getElementById('r-preview').textContent=json.data?.rego||'Error';
+}
+
+async function deployPolicies(){
+  const status=document.getElementById('deploy-status');
+  status.innerHTML='<span class="status-dot yellow"></span>Deploying...';
+  const resp=await fetch('/api/v1/policies/deploy',{method:'POST'});
+  const json=await resp.json();
+  const ok=json.status==='success';
+  status.innerHTML=`<span class="status-dot ${ok?'green':'red'}"></span>${ok?'Deployed':'Failed'}: ${json.data?.deployed_at?new Date(json.data.deployed_at).toLocaleString():''}`;
+  if(ok){
+    document.getElementById('deploy-modal-body').innerHTML=`
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px">
+        <h3>Deploy Successful</h3>
+        <button class="btn btn-outline btn-sm" onclick="document.getElementById('deploy-modal').classList.remove('show')">Close</button>
+      </div>
+      <div class="badge badge-green" style="margin-bottom:12px">${json.data.rules_count} rules deployed</div>
+      <div class="section-title">Generated Rego</div>
+      <div class="code-block">${esc(json.data?.rego||'')}</div>`;
+    document.getElementById('deploy-modal').classList.add('show');
+  }
+}
+
+function searchRules(){
+  const q=document.getElementById('b-search').value.toLowerCase();
+  document.querySelectorAll('.rule-row').forEach(row=>{
+    const name=row.querySelector('.rule-name').textContent.toLowerCase();
+    row.style.display=name.includes(q)?'':'none';
+  });
+}
+
+// ================================================================
+// TAB 3: POLICY MANAGER
+// ================================================================
+async function renderManager(el){
+  el.innerHTML='<div class="card"><div class="card-header">Loading policies...</div></div>';
+  let policiesHtml='<div class="card-muted">No policies loaded</div>';
+  try{
+    const resp=await fetch('/api/v1/opa/policies');
+    const json=await resp.json();
+    const policies=json.data?.policies||[];
+    if(policies.length){
+      policiesHtml=policies.map(p=>{
+        const raw=p.raw||'(no source available)';
+        return `<div style="margin-bottom:16px">
+          <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px">
+            <span class="badge badge-blue">${esc(p.id)}</span>
+          </div>
+          <div class="code-block">${esc(raw)}</div>
+        </div>`;
+      }).join('');
+    }
+  }catch(e){policiesHtml=`<div class="card-muted">Error loading policies: ${esc(e.message)}</div>`}
+
+  el.innerHTML=`
+    <div class="card">
+      <div class="card-header">Loaded Policies (from OPA)<button class="btn btn-sm btn-outline" onclick="renderManager(document.getElementById('main-content'))">Refresh</button></div>
+      ${policiesHtml}
+    </div>
+    <div class="card">
+      <div class="card-header">Decision Matrix</div>
+      <div id="matrix-container"><div class="card-muted">Loading...</div></div>
+    </div>
+    <div class="card">
+      <div class="card-header">OPA API Reference</div>
+      <div class="api-ref-item"><span class="api-method post">POST</span><span class="api-path">/v1/data/ds/authz/decision</span><div class="api-desc">Evaluate policy — send input, receive permissions decision</div></div>
+      <div class="api-ref-item"><span class="api-method put">PUT</span><span class="api-path">/v1/policies/{policy_id}</span><div class="api-desc">Push Rego policy to OPA (Content-Type: text/plain)</div></div>
+      <div class="api-ref-item"><span class="api-method get">GET</span><span class="api-path">/v1/policies</span><div class="api-desc">List all loaded policies</div></div>
+      <div class="api-ref-item"><span class="api-method delete">DELETE</span><span class="api-path">/v1/policies/{policy_id}</span><div class="api-desc">Remove a policy from OPA</div></div>
+      <div class="api-ref-item"><span class="api-method get">GET</span><span class="api-path">/health</span><div class="api-desc">OPA health check</div></div>
+    </div>
+  `;
+  loadMatrix();
+}
+
+async function loadMatrix(){
+  try{
+    const resp=await fetch('/api/v1/decision-matrix');
+    const json=await resp.json();
+    const matrix=json.data?.matrix||[];
+    const container=document.getElementById('matrix-container');
+    if(!matrix.length){container.innerHTML='<div class="card-muted">Deploy policies first to see the matrix</div>';return}
+    container.innerHTML=`<table class="matrix-table">
+      <tr><th>Role</th><th>catalog:read</th><th>catalog:create</th><th>catalog:update</th><th>catalog:delete</th><th>decentralized-search</th><th>federated-learning</th></tr>
+      ${matrix.map(m=>`<tr>
+        <td><span class="badge badge-purple">${esc(m.role)}</span></td>
+        <td>${m.catalog_read?'<span class="badge badge-green">Yes</span>':'<span class="badge badge-red">No</span>'}</td>
+        <td>${m.catalog_create?'<span class="badge badge-green">Yes</span>':'<span class="badge badge-red">No</span>'}</td>
+        <td>${m.catalog_update?'<span class="badge badge-green">Yes</span>':'<span class="badge badge-red">No</span>'}</td>
+        <td>${m.catalog_delete?'<span class="badge badge-green">Yes</span>':'<span class="badge badge-red">No</span>'}</td>
+        <td>${m.decentralized_search?'<span class="badge badge-cyan">Yes</span>':'<span class="badge badge-red">No</span>'}</td>
+        <td>${m.federated_learning?'<span class="badge badge-cyan">Yes</span>':'<span class="badge badge-red">No</span>'}</td>
+      </tr>`).join('')}
+    </table>`;
+  }catch(e){document.getElementById('matrix-container').innerHTML=`<div class="card-muted">Error: ${esc(e.message)}</div>`}
+}
+
+// ================================================================
+// TAB 4: API REFERENCE
+// ================================================================
+function renderReference(el){
+  el.innerHTML=`<iframe class="docs-frame" src="/docs"></iframe>`;
+}
+
+// ================================================================
+// HELPERS
+// ================================================================
+function esc(s){return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;')}
+
+// ================================================================
+// INIT
+// ================================================================
+async function init(){
+  // Load version
+  try{
+    const resp=await fetch('/health');
+    const json=await resp.json();
+    const v=json.data?.version||'0.1.0';
+    document.getElementById('version-label').textContent='v'+v;
+  }catch(e){}
+
+  renderSidebar();
+  renderContent();
+}
+init();
+</script>
+</body>
+</html>

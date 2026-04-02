@@ -1,0 +1,39 @@
+services:
+  opa:
+    image: openpolicyagent/opa:latest
+    restart: unless-stopped
+    ports:
+      - "8181:8181"
+    command: >
+      run
+        --server
+        --addr 0.0.0.0:8181
+        --log-level info
+        --log-format json
+    healthcheck:
+      test: ["CMD", "/opa", "eval", "true"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 5s
+
+  policy-engine:
+    build: ./backend
+    restart: unless-stopped
+    ports:
+      - "8800:8000"
+    environment:
+      - OPA_BASE_URL=http://opa:8181
+      - OPA_TIMEOUT=3.0
+      - OPA_POLICY_PATH=ds/authz/decision
+      - POLICIES_DIR=/app/policies
+      - LOG_LEVEL=INFO
+      - APP_VERSION=0.1.0
+    volumes:
+      - ./policies:/app/policies
+      - ./frontend:/app/frontend
+      - ./backend/tests:/app/tests
+      - ./backend/pytest.ini:/app/pytest.ini
+    depends_on:
+      opa:
+        condition: service_healthy
